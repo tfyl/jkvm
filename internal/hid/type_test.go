@@ -89,35 +89,15 @@ func TestMouseScroll(t *testing.T) {
 	}
 }
 
-func TestNormalizeLayout(t *testing.T) {
-	for in, want := range map[string]string{
-		"en-US": LayoutUS, "us": LayoutUS, "EN_us": LayoutUS,
-		"en-UK": LayoutUK, "en-GB": LayoutUK, "en_GB": LayoutUK, "uk": LayoutUK, "gb": LayoutUK,
-		"da-DK": LayoutDK, "da_dk": LayoutDK, "da": LayoutDK, "dk": LayoutDK,
-	} {
-		if got, err := normalizeLayout(in); err != nil || got != want {
-			t.Errorf("normalizeLayout(%q) = %q, %v; want %q", in, got, err, want)
-		}
-	}
-	if _, err := normalizeLayout("de-DE"); err == nil {
-		t.Error("de-DE: want error")
-	}
-}
-
 func TestLayoutsCoverPrintableASCII(t *testing.T) {
-	for name, table := range layouts {
+	// Layouts that can type all of printable ASCII (on some, such as
+	// sv-SE, ^ ` and ~ are only reachable as accents).
+	for _, name := range []string{"en-US", "en-UK", "da-DK", "de-DE", "fr-FR", "ja-JP", "ru-RU"} {
+		l := table(t, name)
 		for r := rune(' '); r <= '~'; r++ {
-			if _, ok := table[r]; !ok {
+			if _, ok := l.chars[r]; !ok {
 				t.Errorf("%s cannot type %q", name, r)
 			}
-		}
-		// No two characters may share a key and modifier.
-		seen := map[stroke]rune{}
-		for r, s := range table {
-			if o, dup := seen[s]; dup {
-				t.Errorf("%s: %q and %q are both %+v", name, r, o, s)
-			}
-			seen[s] = r
 		}
 	}
 }

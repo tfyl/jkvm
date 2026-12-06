@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/tfyl/jkvm/internal/hid"
 	"github.com/tfyl/jkvm/internal/kvm"
 	"github.com/tfyl/jkvm/internal/session"
 )
@@ -122,6 +123,7 @@ Results are printed on stdout, mostly as JSON. Exit codes: 0 ok, 1 failure,
 		a.snapshotCmd(true),
 		a.typeCmd(),
 		a.keyCmd(),
+		a.layoutsCmd(),
 		a.mouseCmd(),
 		a.mediaCmd(),
 		a.rpcCmd(),
@@ -221,6 +223,10 @@ func buildVersion() string {
 	}
 	return "dev"
 }
+
+// The session fetches the firmware's layout tables, so type and key use
+// them when the device serves them.
+var _ hid.LayoutsFetcher = (*session.Session)(nil)
 
 func dialSession(ctx context.Context, a *app, withVideo bool) (device, error) {
 	return session.Dial(ctx, session.Options{
