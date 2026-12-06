@@ -79,6 +79,7 @@ Exit codes: 0 success, 1 failure, 2 usage error.
 | `jkvm wait-screen -o f.png [-t/--wait 60s] [--interval 1s] [--threshold 0.01]` | polls frames until more than `--threshold` of the screen changes, then saves that frame. Exits 1 on timeout. Raise `--timeout` too for waits over 60s |
 | `jkvm type [-l/--layout en-UK] [-d/--delay 20] [-e] 'text'` | types text. Every character is checked against the layout before anything is sent; one it can't type is a usage error (exit 2) |
 | `jkvm key [-l/--layout L] [--hold 50] combo...` | presses key combinations in turn, e.g. `win+x`, `ctrl+alt+Delete`, `enter`, `f11` |
+| `jkvm layouts [--builtin]` | the keyboard layouts `type` and `key` can use, the device's current one, and where the tables came from (JSON) |
 | `jkvm mouse move [-n/--norm] X Y` | absolute move in screen pixels, or 0..1 fractions with `--norm` |
 | `jkvm mouse click [-n/--norm] [-b/--button left\|right\|middle] [-c/--count 2] X Y` | move, press, release |
 | `jkvm mouse scroll DY` | wheel detents; positive scrolls up, negative down |
@@ -124,7 +125,9 @@ Each combo argument is pressed in turn.
 - Named keys: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`,
   `pagedown`, `up`, `down`, `left`, `right`, `f1`..`f24`, `printscreen`, `menu`, `capslock`, keypad keys
   `kp0`..`kp9`, `kpenter`, and more. Names are case-insensitive.
-- A single character means its key on the layout: `ctrl+z`, `ctrl++`, `win+.`.
+- A single character means its key on the layout: `ctrl+z`, `ctrl++`, `win+.`. A letter means its key, so
+  `ctrl+Z` is `ctrl+z`. A dead key is pressed on its own, with no space after it, and a character that
+  needs a dead key first (such as `é` on `da-DK`) can't be part of a combo.
 
 ```sh
 jkvm key ctrl+alt+Delete
@@ -138,7 +141,24 @@ A USB keyboard sends key positions, and the target's operating system decides wh
 produces. jkvm needs to know that layout to type symbols correctly. `type` and character keys in `key` use
 `--layout`, else `$JKVM_LAYOUT`, else the layout stored on the device (`getKeyboardLayout`).
 
-Supported: `en-US`, `en-UK` and `da-DK` (also `us`, `uk`, `gb`, `en-GB`, `da`, `dk`), with tables taken from the firmware's UI. On `da-DK`, `~`, `^`, `¨`, `´` and ``` ` ``` are dead keys: `type` sends the key followed by a space.
+jkvm types with the firmware's own layout tables, so it supports every layout the web UI's paste does:
+`cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-CA`, `en-UK`, `en-US`, `es-ES`, `fr-CA`, `fr-CH`, `fr-FR`, `hu-HU`,
+`it-IT`, `ja-JP`, `nb-NO`, `nl-BE` (Belgian), `pl-PL`, `pt-PT`, `ru-RU`, `sl-SI` and `sv-SE`. Names are
+case-insensitive and `_` works for `-`. Short names that mean one layout work too: `us`/`en`, `uk`/`gb`/`en-GB`,
+`de`, `fr`, `es`, `it`, `da`/`dk`, `sv`/`se`, `nb`/`no`, `pl`, `pt`, `cs`/`cz`, `hu`, `sl`/`si`, `ru`,
+`ja`/`jp`, and `be`/`fr-BE` for `nl-BE`.
+
+The tables are the firmware's `ui/src/keyboardLayouts/` from [jetkvm/kvm](https://github.com/jetkvm/kvm)
+(GPL-2.0, by the JetKVM authors and contributors), and the typing follows the firmware's own
+`internal/keyboard/layout.go`. jkvm fetches them from the device when its firmware serves them
+(`/static/keyboard-layouts.json`, in firmware newer than 0.5.11), so a firmware update brings its new layouts
+and fixes. Otherwise it uses the copy built into it, generated from the firmware release named in
+`internal/hid/keyboard-layouts.source`. `jkvm layouts` shows which tables are in use, why the device's weren't,
+and the device's current layout; `jkvm layouts --builtin` lists the built-in ones without connecting.
+
+Like the UI's paste, `type` follows a dead key (such as `~` on `da-DK`) with a space so it produces the
+character itself, and types an accented letter without its own key as the accent's dead key and then the
+letter (`é` on `da-DK` is `´` then `e`). Text is NFC-normalised first, so a decomposed `é` works too.
 If symbols come out wrong (for example `"` and `@` swapped), the layout doesn't match the target's.
 
 ### Mouse
@@ -207,7 +227,9 @@ video stream, which makes the device report video state changes.
   needs 0.5.9 or later.
 - Running jkvm disconnects anyone using the web UI at that moment, and the other way round.
 - Some BIOSes and boot loaders ignore the absolute mouse. Drive them with `key`.
-- Only `en-US`, `en-UK` and `da-DK` layouts are built in.
+- Only the firmware's layouts are supported (see [Keyboard layout](#keyboard-layout)). The built-in copy is
+  from one firmware release (`jkvm layouts --builtin` names it); a layout added after it works only when the
+  device serves its tables.
 - Linux and macOS only: the per-device lock uses `flock`.
 - The video track is H.264 only (jkvm doesn't offer H.265), decoded by the system `ffmpeg`.
 
@@ -270,6 +292,9 @@ The video tests need `ffmpeg` and are skipped without it. See [CONTRIBUTING.md](
 
 [shvartzj1/jetkvm-mcp](https://github.com/shvartzj1/jetkvm-mcp) (MIT) was read as a reference and
 cross-checked against the firmware source; no code was copied from it.
+
+The keyboard layout tables come from the JetKVM firmware, [jetkvm/kvm](https://github.com/jetkvm/kvm)
+(GPL-2.0); see [Keyboard layout](#keyboard-layout).
 
 ## License
 
