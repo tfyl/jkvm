@@ -1,8 +1,8 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
-GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
-GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
-GORELEASER ?= go run github.com/goreleaser/goreleaser/v2@v2.19.0
+GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
+GORELEASER ?= go run github.com/goreleaser/goreleaser/v2@v2.20.4
 
 .PHONY: build test lint fmt vuln check e2e snapshot completions tidy clean
 
