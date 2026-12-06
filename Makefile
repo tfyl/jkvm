@@ -3,8 +3,9 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 GORELEASER ?= go run github.com/goreleaser/goreleaser/v2@v2.20.4
+FIRMWARE_REF ?= release/0.5.11
 
-.PHONY: build test lint fmt vuln check e2e snapshot completions tidy clean
+.PHONY: build test lint fmt vuln check e2e snapshot completions tidy clean layouts
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/jkvm ./cmd/jkvm
@@ -42,6 +43,12 @@ snapshot:
 completions:
 	mkdir -p completions
 	for sh in bash zsh fish; do go run ./cmd/jkvm completion $$sh > completions/jkvm.$$sh; done
+
+# layouts regenerates internal/hid/keyboard-layouts.json and .source from the JetKVM firmware's
+# keyboard layout tables at FIRMWARE_REF (a jetkvm/kvm tag, branch or commit). Needs git and node 24+;
+# see CONTRIBUTING.md.
+layouts:
+	tools/layouts/layouts.sh "$(FIRMWARE_REF)" internal/hid
 
 tidy:
 	go mod tidy

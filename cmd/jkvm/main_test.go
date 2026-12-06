@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -331,5 +332,116 @@ func TestDisplay(t *testing.T) {
 		if r.code != 2 || slices.ContainsFunc(r.dev.Calls(), func(c kvmtest.Call) bool { return c.Method == "setEDID" }) {
 			t.Errorf("%q: code %d, want 2 and no setEDID; %s", args, r.code, r.stderr)
 		}
+	}
+}
+
+// layoutsFake is a fake device whose firmware serves
+// /static/keyboard-layouts.json.
+type layoutsFake struct {
+	fake
+	data string
+}
+
+func (f layoutsFake) KeyboardLayoutsJSON(context.Context) ([]byte, bool, error) {
+	return []byte(f.data), true, nil
+}
+
+func TestLayoutsCmd(t *testing.T) {
+	r := runFake(t, "layouts", "--builtin")
+	var out layoutsOutput
+	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil || r.code != 0 || r.dialed {
+		t.Fatalf("layouts --builtin: code %d dialed %v err %v stdout %s stderr %s", r.code, r.dialed, err, r.stdout, r.stderr)
+	}
+	if out.Source != "built-in" || out.Firmware == "" || out.Reason != "" || out.Current != "" || len(out.Layouts) < 20 {
+		t.Errorf("layouts --builtin: %+v", out)
+	}
+	if i := slices.IndexFunc(out.Layouts, func(l layoutEntry) bool { return l.Layout == "en-UK" }); i < 0 ||
+		!slices.Equal(out.Layouts[i].Aliases, []string{"en-gb", "gb", "uk"}) {
+		t.Errorf("en-UK entry: %+v", out.Layouts)
+	}
+
+	// A device without the firmware's tables: built-in, with the reason,
+	// and the device's layout marked.
+	r = runFake(t, "--host", "x", "layouts")
+	out = layoutsOutput{}
+	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil || r.code != 0 {
+		t.Fatalf("layouts: code %d err %v stdout %s stderr %s", r.code, err, r.stdout, r.stderr)
+	}
+	var marked []string
+	for _, l := range out.Layouts {
+		if l.Current {
+			marked = append(marked, l.Layout)
+		}
+	}
+	if out.Source != "built-in" || out.Reason == "" || out.Current != "en-US" || !slices.Equal(marked, []string{"en-US"}) {
+		t.Errorf("layouts: %+v, marked %v", out, marked)
+	}
+
+	r = runFake(t, "layouts")
+	if r.code != 2 {
+		t.Errorf("layouts without a host: code %d, want 2", r.code)
+	}
+}
+
+func TestLayoutsFromDevice(t *testing.T) {
+	t.Setenv("JKVM_LAYOUT", "")
+	d := kvmtest.New(map[string]string{"getKeyboardLayout": `"xx-XX"`})
+	d.OnHID = func(d *kvmtest.Device, msg []byte) {
+		if msg[0] == 0x07 {
+			d.Reply([]byte{0x34, 1})
+			d.Reply([]byte{0x34, 0})
+		}
+	}
+	run := func(args ...string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		a := &app{stdout: &stdout, stderr: &stderr, dial: func(context.Context, *app, bool) (device, error) {
+			return layoutsFake{fake{d}, `{"xx-XX": {"a": {"key": "KeyB"}}}`}, nil
+		}}
+		code := a.execute(append([]string{"--host", "x"}, args...))
+		return code, stdout.String(), stderr.String()
+	}
+	code, stdout, stderr := run("layouts")
+	if code != 0 || !strings.Contains(stdout, `"source": "device"`) || !strings.Contains(stdout, `"current": true`) || strings.Contains(stdout, "firmware") {
+		t.Errorf("layouts: code %d stdout %s stderr %s", code, stdout, stderr)
+	}
+	if code, _, stderr := run("type", "a"); code != 0 || d.Sent()[0][7] != 0x05 {
+		t.Errorf("type a: code %d stderr %s; want the device table's KeyB", code, stderr)
+	}
+	if code, _, stderr := run("type", "-l", "en-US", "a"); code != 1 || !strings.Contains(stderr, "supported: xx-XX") {
+		t.Errorf("type -l en-US: code %d stderr %s", code, stderr)
+	}
+}
+
+func TestTypeLayouts(t *testing.T) {
+	for _, c := range []struct {
+		layout, text string
+		steps        int
+	}{
+		{"de", "Grüße", 10},
+		{"fr-FR", "azerty", 12},
+		{"da", "é", 4}, // ´ then e
+		{"dk", "~", 4}, // dead key, then space
+		{"ru", "Привет", 12},
+		{"jp", "\\", 2},
+	} {
+		r := runFake(t, "--host", "x", "type", "-l", c.layout, c.text)
+		if r.code != 0 || macroSteps(r.dev) != c.steps {
+			t.Errorf("type -l %s %q: code %d, %d steps, want %d; stderr %q", c.layout, c.text, r.code, macroSteps(r.dev), c.steps, r.stderr)
+		}
+	}
+	r := runFake(t, "--host", "x", "type", "-l", "xx", "a")
+	if r.code != 1 || !strings.Contains(r.stderr, "supported: cs-CZ, da-DK") || len(r.dev.Sent()) != 0 {
+		t.Errorf("unknown layout: code %d stderr %q", r.code, r.stderr)
+	}
+}
+
+func TestKeyCharCombos(t *testing.T) {
+	r := runFake(t, "--host", "x", "key", "-l", "da-DK", "ctrl+é")
+	if r.code != 1 || !strings.Contains(r.stderr, "dead key") || len(r.dev.Sent()) != 0 {
+		t.Errorf("key ctrl+é: code %d stderr %q", r.code, r.stderr)
+	}
+	r = runFake(t, "--host", "x", "key", "-l", "de", "ctrl+z")
+	if m := r.dev.Sent(); r.code != 0 || len(m) == 0 || m[0][7+9] != 0x1c {
+		t.Errorf("key -l de ctrl+z: code %d stderr %q", r.code, r.stderr)
 	}
 }

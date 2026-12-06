@@ -5,7 +5,6 @@ package hid
 import (
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -13,13 +12,6 @@ import (
 	"time"
 
 	"github.com/tfyl/jkvm/internal/kvm"
-)
-
-// Layout names accepted by Type and Keys. Values follow the firmware's
-// keyboard layout ISO codes ("en-US", "en-UK", ...).
-const (
-	LayoutUS = "en-US"
-	LayoutUK = "en-UK"
 )
 
 // hidrpc message types (internal/hidrpc/hidrpc.go).
@@ -33,24 +25,12 @@ const (
 
 // TypeOptions controls Type.
 type TypeOptions struct {
-	Layout string // "" = ask the device (getKeyboardLayout), else LayoutUS/LayoutUK
+	// Layout is a layout isoCode such as "en-US" or "de-DE", or an alias
+	// such as "uk" (see Layouts.Lookup); "" = the device's setting
+	// (getKeyboardLayout).
+	Layout string
 	// Delay between characters; 0 = sensible default.
 	DelayMS int
-}
-
-// resolveLayout returns the layout to use: the explicit one, else the
-// device's configured paste layout.
-func resolveLayout(ctx context.Context, d kvm.Device, layout string) (string, error) {
-	if layout == "" {
-		raw, err := d.Call(ctx, "getKeyboardLayout", nil)
-		if err != nil {
-			return "", err
-		}
-		if err := json.Unmarshal(raw, &layout); err != nil {
-			return "", fmt.Errorf("getKeyboardLayout: %w", err)
-		}
-	}
-	return normalizeLayout(layout)
 }
 
 // macroStep is one step of a keyboard macro: report, then hold for delay.
@@ -64,22 +44,19 @@ type macroStep struct {
 // the characters. Nothing has been sent to the device.
 type UntypableError struct {
 	Layout string
-	Chars  []string // quoted runes, in the order they appear
+	Chars  []string // quoted runes, each once, in the order they first appear
 }
 
 func (e *UntypableError) Error() string {
 	return fmt.Sprintf("layout %s cannot type %s; nothing was sent", e.Layout, strings.Join(e.Chars, " "))
 }
 
-// Type types text on the target with correct shift/AltGr handling for the
-// layout. Characters the layout cannot produce are an error before anything
-// is sent. It uses the device-side keyboard macro (as the UI's paste does),
-// so timing does not depend on the network.
+// Type types text on the target with correct shift/AltGr and dead key
+// handling for the layout, using the firmware's tables (see LoadLayouts).
+// Characters the layout cannot produce are an error before anything is
+// sent. It uses the device-side keyboard macro (as the UI's paste does), so
+// timing does not depend on the network.
 func Type(ctx context.Context, d kvm.Device, text string, opt TypeOptions) error {
-	layout, err := resolveLayout(ctx, d, opt.Layout)
-	if err != nil {
-		return err
-	}
 	delay := opt.DelayMS
 	if delay <= 0 {
 		delay = 20 // the UI's paste default
@@ -87,22 +64,17 @@ func Type(ctx context.Context, d kvm.Device, text string, opt TypeOptions) error
 	if delay > math.MaxUint16 {
 		return fmt.Errorf("delay %dms too large", delay)
 	}
-	table := layouts[layout]
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	var steps []macroStep
-	var bad []string
-	for _, r := range text {
-		s, ok := table[r]
-		if !ok {
-			bad = append(bad, fmt.Sprintf("%q", r))
-			continue
-		}
-		steps = append(steps,
-			macroStep{mod: s.mod, keys: []byte{s.key}, delay: 20},
-			macroStep{delay: uint16(delay)})
+	set, err := LoadLayouts(ctx, d)
+	if err != nil {
+		return err
 	}
-	if len(bad) > 0 {
-		return &UntypableError{Layout: layout, Chars: bad}
+	l, err := resolveLayout(ctx, d, set, opt.Layout)
+	if err != nil {
+		return err
+	}
+	steps, err := l.textSteps(text, uint16(delay))
+	if err != nil {
+		return err
 	}
 	return runMacro(ctx, d, steps)
 }
@@ -187,33 +159,30 @@ func waitMacro(ctx context.Context, d kvm.Device, limit time.Duration) error {
 // Keys presses each combo in turn ("win+x", "ctrl+alt+Delete", "enter",
 // "f11", "shift"), releasing everything after each one. holdMS is how long
 // each combo is held (0 = default).
-func Keys(ctx context.Context, d kvm.Device, combos []string, layout string, holdMS int) error {
+func Keys(ctx context.Context, d kvm.Device, combos []string, layoutName string, holdMS int) error {
 	if holdMS <= 0 {
 		holdMS = 50
 	}
 	if holdMS > math.MaxUint16 {
 		return fmt.Errorf("hold %dms too large", holdMS)
 	}
-	// Character keys in combos need a layout; named keys don't, so only ask
-	// the device when needed.
-	needLayout := false
-	for _, c := range combos {
-		for _, p := range strings.Split(c, "+") {
-			if len([]rune(p)) == 1 {
-				needLayout = true
-			}
+	// Character keys in combos need a layout; named keys don't, so the
+	// tables and the device's layout are only looked up for a character.
+	var l *layout
+	getLayout := func() (*layout, error) {
+		if l != nil {
+			return l, nil
 		}
-	}
-	if layout == "" && !needLayout {
-		layout = LayoutUS
-	}
-	layout, err := resolveLayout(ctx, d, layout)
-	if err != nil {
-		return err
+		set, err := LoadLayouts(ctx, d)
+		if err != nil {
+			return nil, err
+		}
+		l, err = resolveLayout(ctx, d, set, layoutName)
+		return l, err
 	}
 	var steps []macroStep
 	for _, c := range combos {
-		mod, keys, err := parseCombo(c, layout)
+		mod, keys, err := parseCombo(c, getLayout)
 		if err != nil {
 			return err
 		}

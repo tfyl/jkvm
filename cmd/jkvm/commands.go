@@ -113,12 +113,15 @@ func (a *app) typeCmd() *cobra.Command {
 		Short: "Type text through the device-side keyboard macro",
 		Long: `type types its argument exactly; a real newline presses Enter and a tab presses Tab.
 Every character is checked against the layout before anything is sent; a character
-the layout cannot type is a usage error (exit 2).
+the layout cannot type is a usage error (exit 2). Layouts are the firmware's own tables
+(see jkvm layouts). An accented letter without its own key is typed as the accent's dead
+key and then the letter.
 
 With -e, \n (Enter), \t (Tab) and \\ (backslash) are expanded first. Other
 backslashes stay as they are, so C:\Users types as written.`,
 		Example: `  jkvm type -e 'notepad\n'
   jkvm type --layout en-UK 'Get-Partition | Format-Table'
+  jkvm type --layout de 'Grüße'
   jkvm type -- '-text that starts with a dash'`,
 		RunE: a.run(func(ctx context.Context, _ *cobra.Command, args []string) error {
 			if len(args) != 1 {
@@ -138,7 +141,7 @@ backslashes stay as they are, so C:\Users types as written.`,
 		}),
 	}
 	f := cmd.Flags()
-	f.StringVarP(&layout, "layout", "l", os.Getenv("JKVM_LAYOUT"), "en-US or en-UK (default: device setting; env JKVM_LAYOUT)")
+	f.StringVarP(&layout, "layout", "l", os.Getenv("JKVM_LAYOUT"), layoutHelp)
 	f.IntVarP(&delay, "delay", "d", 0, "ms between characters (default 20)")
 	f.BoolVarP(&escapes, "escapes", "e", false, `expand \n (Enter), \t (Tab) and \\ in the text`)
 	return cmd
@@ -193,7 +196,7 @@ A combo is keys joined with +, e.g. win+x, ctrl+alt+Delete, enter, f11, ctrl+z.`
 		}),
 	}
 	f := cmd.Flags()
-	f.StringVarP(&layout, "layout", "l", os.Getenv("JKVM_LAYOUT"), "layout for character keys in combos (env JKVM_LAYOUT)")
+	f.StringVarP(&layout, "layout", "l", os.Getenv("JKVM_LAYOUT"), "layout for character keys in combos; "+layoutHelp)
 	f.IntVar(&hold, "hold", 0, "ms to hold each combo")
 	return cmd
 }

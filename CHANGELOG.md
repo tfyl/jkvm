@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `type` and `key` support every keyboard layout the firmware has, using the firmware's own tables: `cs-CZ`,
+  `da-DK`, `de-CH`, `de-DE`, `en-CA`, `en-UK`, `en-US`, `es-ES`, `fr-CA`, `fr-CH`, `fr-FR`, `hu-HU`, `it-IT`,
+  `ja-JP`, `nb-NO`, `nl-BE`, `pl-PL`, `pt-PT`, `ru-RU`, `sl-SI` and `sv-SE`, with short names such as `de`,
+  `fr`, `da`/`dk` and `jp`. jkvm fetches the tables from the device when its firmware serves them (newer than
+  0.5.11), else uses a copy built in from firmware `release/0.5.11`. Dead keys are followed by a space so they
+  produce the character itself, and accented letters are typed as their dead key and then the letter. Text is
+  NFC-normalised first. en-US and en-UK type every character as before, and en-US gains `§ ± ¶ « » ¬`.
+  The da-DK layout was contributed in #7.
+- `jkvm layouts` lists the layouts, the device's current one, and whether the tables came from the device or
+  the built-in copy (and why). `--builtin` lists the built-in ones without connecting.
+
 ## 0.1.0 (2026-10-29)
 
 First public release.
