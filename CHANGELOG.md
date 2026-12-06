@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-06)
 
 - `type` and `key` support every keyboard layout the firmware has, using the firmware's own tables: `cs-CZ`,
   `da-DK`, `de-CH`, `de-DE`, `en-CA`, `en-UK`, `en-US`, `es-ES`, `fr-CA`, `fr-CH`, `fr-FR`, `hu-HU`, `it-IT`,
@@ -12,6 +12,8 @@
   The da-DK layout was contributed in #7.
 - `jkvm layouts` lists the layouts, the device's current one, and whether the tables came from the device or
   the built-in copy (and why). `--builtin` lists the built-in ones without connecting.
+- Built with Go 1.26.11, which fixes GO-2026-6859 in `net/http`. Dependencies are updated to their latest
+  versions, including pion/webrtc 4.2.29.
 
 ## 0.1.0 (2026-10-29)
 
