@@ -11,7 +11,7 @@ require (
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 )
 
 require (
